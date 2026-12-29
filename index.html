@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head>
+<meta name="robots" content="noindex,nofollow"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clockwork Garden</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23d9a950' stroke-width='5' stroke-dasharray='3.1 1.9'/%3E%3Ccircle cx='12' cy='12' r='4' fill='%239fe'/%3E%3C/svg%3E">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#4a4458}canvas{display:block;position:fixed;inset:0}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
+</head><body><script type="module">
+import { main } from './src/game.js';
+main().catch(e => { console.error(e); const p = document.querySelector('#hud .go'); if (p) p.textContent = 'The game could not start: ' + e.message; });
+</script></body></html>
