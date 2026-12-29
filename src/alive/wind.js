@@ -1,4 +1,5 @@
 // The one wind. Grass, flowers, leaves, seeds, moths and mist all read it, in GLSL or in JS, with the same numbers.
+import { asset } from '../quality.js';
 import * as THREE from 'three';
 import { place } from '../track.js';
 
@@ -62,7 +63,7 @@ export function updateWind(t, hero) {
 
 export const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 export const damp = (dt, rate) => 1 - Math.exp(-dt * rate);
-export const ASSET = n => new URL(`../../assets/world/${n}`, import.meta.url).href;
+export const ASSET = n => asset(n);
 
 // --- small helpers shared by the drifting things ---
 export const quad = (w = 1, h = 1) => new THREE.PlaneGeometry(w, h);

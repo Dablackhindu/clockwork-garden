@@ -7,6 +7,7 @@ import { createInput } from './input.js';
 import { createCamera } from './camera.js';
 import { createHud } from './hud.js';
 import { createPost } from './post.js';
+import { QUALITY, asset, createPacer } from './quality.js';
 
 export const STEP = 1 / 120;
 const HW = 0.26, HH = 1.14, SNAG_R = 0.52, SNAG_H = 0.95;
@@ -265,7 +266,7 @@ async function buildActors(scene, skip, camera) {
   const group = new THREE.Group(); scene.add(group);
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'); const loader = new GLTFLoader();
   const kit = async (n, make) => {
-    try { const r = await fetch(`assets/world/${n}.glb`, { method: 'HEAD' }); if (!r.ok) throw 0; return (await loader.loadAsync(`assets/world/${n}.glb`)).scene; } catch { console.warn(`[game] ${n}.glb missing, using a placeholder`); return make(); }
+    try { const r = await fetch(asset(`${n}.glb`), { method: 'HEAD' }); if (!r.ok) throw 0; return (await loader.loadAsync(asset(`${n}.glb`))).scene; } catch { console.warn(`[game] ${n}.glb missing, using a placeholder`); return make(); }
   };
   const mesh = (g, c, e = 0) => new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, emissive: c, emissiveIntensity: e }));
   const [snag, bloom, cog] = await Promise.all([
@@ -317,15 +318,19 @@ export async function main() {
   const opt = new URLSearchParams(location.search), test = opt.has('test');
   const bare = opt.has('bare'); // tests of the rules only: skip the scenery
   const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
-  const q = (opt.get('q') || store.get('cg-quality')) === 'low' ? 'low' : 'high';
+  const q = QUALITY;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.15;
   document.body.prepend(renderer.domElement);
   const scene = new THREE.Scene(), hud = createHud(), input = createInput(), rig = createCamera(innerWidth / innerHeight), camera = rig.camera;
   scene.userData.renderer = renderer; scene.userData.camera = camera; // for modules that need them (PMREM, compile)
   const post = createPost(renderer, scene, camera, q);
-  const size = () => { const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), pr = q === 'low' ? 1 : clamp(devicePixelRatio, 1, 2); renderer.setPixelRatio(pr); renderer.setSize(w, h); post.setSize(w, h, pr); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+  let share = 1, shadowEvery = 1, drawn = 0; // the pacer turns these down on slower computers
+  const size = () => { const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), full = q === 'low' ? Math.min(clamp(devicePixelRatio, 1, 1.5), Math.sqrt(2.1e6 / (w * h))) : clamp(devicePixelRatio, 1, 2), pr = full * share; renderer.setPixelRatio(pr); renderer.setSize(w, h); post.setSize(w, h, pr); camera.aspect = w / h; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
+  const info = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
+  const pacer = createPacer(String(info ? renderer.getContext().getParameter(info.UNMASKED_RENDERER_WEBGL) : ''), s => { share = s.scale; shadowEvery = s.shadow; post.setLight(!s.blur, !s.smaa); size(); });
+  if (test) pacer.hold();
 
   const sim = new Sim(LEVEL, (type, d) => { emit(type, d); });
   const state = { x: 0, y: 0, vx: 0, vy: 0, facing: 1, grounded: true, spring: 1, action: 'idle', camera, zone: LEVEL.zones[0].name, time: 0, mode: 'title', snags: sim.snags, cogs: sim.cogs, checkpoint: 0 };
@@ -432,6 +437,7 @@ export async function main() {
     if (audio) safe('audio', () => audio.update(dt, state));
     const g = post.grade; g.fade.value = fade * fade * (3 - 2 * fade); g.dim.value = dim; g.time.value = clock; post.setFocus(rig.focus);
     const cx = rig.f.x.v, cave = clamp((cx - 188) / 14, 0, 1) * clamp((244 - cx) / 12, 0, 1); post.grade.cave.value = cave; renderer.toneMappingExposure = 1.15 - 0.33 * cave * cave * (3 - 2 * cave); // the Under-Roots are dimmer, so the flowers glow
+    renderer.shadowMap.autoUpdate = shadowEvery === 1 || drawn++ % shadowEvery === 0;
     renderer.info.reset(); post.render(dt);
   };
   renderer.info.autoReset = false;
@@ -446,7 +452,7 @@ export async function main() {
   rig.snap(state); rig.title(0, state);
 
   const api = window.__game = {
-    ready: true, THREE, Sim, STEP, LEVEL, sim, state, input, rig, camera, scene, renderer, post, world, hero, alive, audio, actors, frame, start, restart, pause, resume, morning, manual: opt.has('manual'), broken, frames: [], slow: [],
+    ready: true, THREE, Sim, STEP, LEVEL, sim, state, input, rig, camera, scene, renderer, post, pacer, quality: q, world, hero, alive, audio, actors, frame, start, restart, pause, resume, morning, manual: opt.has('manual'), broken, frames: [], slow: [],
     get mode() { return mode; }, get winT() { return winT; }, get fade() { return fade; },
   };
   hud.ready();
@@ -455,6 +461,7 @@ export async function main() {
     const dt = last === null ? 0 : (ts - last) / 1000; last = ts;
     if (api.manual) return;
     if (api.record) { api.frames.push(ts); if (dt > 0.034) api.slow.push([Math.round(dt * 1000), Math.round(sim.x), +sim.t.toFixed(1), mode]); }
+    if (!test && mode === 'play' && sim.mode === 'play') pacer.frame(dt * 1000);
     api.onframe?.(); frame(dt);
   });
   return api;

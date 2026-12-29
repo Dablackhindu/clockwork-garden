@@ -4,13 +4,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { place, heading } from './track.js';
+import { asset } from './quality.js';
 
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, k) => a + (b - a) * k;
 const ss = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
 const ARM_HALF = 0.15;                                   // the arm is the same above and below, so it turns about its middle
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const SIZE = { island_s: [8, 6, 9], island_m: [16, 8, 9], island_l: [28, 10, 9], pot_step: [2.4, 1.8, 2.4], crate_step: [3, 1.4, 1.7], root_beam: [6, .6, 1.2], ladder_bridge: [10, .3, 2], sprinkler_arm: [7, .3, 1.1] };
-const url = n => new URL(`../assets/world/${n}.glb`, import.meta.url).href;
+const url = n => asset(`${n}.glb`);
+const FAR = ['island_l', 'island_m', 'island_s', 'pot_house_a', 'pot_house_b', 'can_giant', 'root_arch', 'pot_step', 'crate_step', 'root_beam']; // the light world has simpler copies of these for the horizon
 
 // Fine tiling grain on the big ground pieces, faded out with distance, so 4K maps stay crisp right at Sorrel's feet.
 const DETAIL = { value: null };
@@ -135,7 +137,7 @@ export async function buildWorld(scene, LEVEL, q = 'high') {
   const kinds = new Set([...statics, ...movers, ...decor, ...extra].map(e => e.kind)); if ([...kinds].some(k => /^moonflower/.test(k))) { kinds.add('moonflower_closed'); kinds.add('moonflower_open'); }
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); const kit = {}, glows = [], missing = [];
   const aniso = renderer ? Math.min(q === 'low' ? 4 : 16, renderer.capabilities.getMaxAnisotropy()) : 8;
-  try { const t = await new THREE.TextureLoader().loadAsync(new URL('../assets/world/kit_detail.jpg', import.meta.url).href); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; DETAIL.value = t; } catch { console.warn('[world] kit_detail.jpg missing: no fine grain'); }
+  try { const t = await new THREE.TextureLoader().loadAsync(asset('kit_detail.jpg')); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; DETAIL.value = t; } catch { console.warn('[world] kit_detail.jpg missing: no fine grain'); }
   await Promise.all([...kinds].map(async k => { try { kit[k] = (await loader.loadAsync(url(k))).scene; } catch { missing.push(k); kit[k] = standIn(k); } }));
   if (missing.length) console.warn(`[world] plain shapes stand in for: ${missing.join(', ')}`);
   const seen = new Set();
@@ -149,6 +151,13 @@ export async function buildWorld(scene, LEVEL, q = 'high') {
     }
   });
 
+  // simple copies for the horizon, wearing the same materials
+  const far = {};
+  if (q === 'low') await Promise.all(FAR.filter(k => kinds.has(k)).map(async k => { try {
+    const mats = {}; kit[k].traverse(o => { if (o.isMesh) mats[o.material.name] = o.material; });
+    const s = (await loader.loadAsync(url(k + '_far'))).scene; s.traverse(o => { if (o.isMesh) o.material = mats[o.material.name] || Object.values(mats)[0]; }); far[k] = s;
+  } catch { /* the near one will do */ } }));
+
   // still pieces
   const flowers = [], single = /^(moonflower|morning_clock|can_giant|sprinkler_base)/, tmp = new THREE.Object3D(), by = {};
   for (const e of [...statics, ...decor, ...extra]) {
@@ -159,7 +168,7 @@ export async function buildWorld(scene, LEVEL, q = 'high') {
     }
     pose(e, tmp); e.m = tmp.matrix.clone(); (by[`${e.kind}|${e.depth < -10 || e.far ? 'bg' : ''}`] ||= []).push(e);
   }
-  const repeats = Object.entries(by).map(([k, l]) => new Repeat(kit[k.split('|')[0]], l, group, !k.endsWith('bg') || l.some(e => e.cave)));
+  const repeats = Object.entries(by).map(([k, l]) => new Repeat((k.endsWith('bg') && !l.some(e => e.cave) && far[k.split('|')[0]]) || kit[k.split('|')[0]], l, group, !k.endsWith('bg') || l.some(e => e.cave)));
 
   // moving pieces: the same formula as the engine
   for (const m of movers) {

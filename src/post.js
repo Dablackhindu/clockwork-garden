@@ -1,5 +1,5 @@
 // Picture finishing: 4x MSAA scene, gentle depth blur (far background and very near leaves only), bloom on glow,
-// tone map, colour grade, SMAA. Anti-aliasing is always on, in both quality settings.
+// tone map, colour grade, SMAA. Slow computers lose the blur first, then SMAA; MSAA always stays.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -13,10 +13,10 @@ const VERT = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0
 class ScenePass extends Pass {
   constructor(scene, camera, q) {
     super(); this.scene = scene; this.camera = camera;
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q === 'low' ? 2 : 4 });
     this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
     this.mat = new THREE.ShaderMaterial({
-      defines: { TAPS: q === 'low' ? 14 : 30 }, depthTest: false, depthWrite: false, toneMapped: false,
+      defines: { TAPS: q === 'low' ? 10 : 30 }, depthTest: false, depthWrite: false, toneMapped: false,
       uniforms: { tC: { value: null }, tD: { value: null }, near: { value: 1 }, far: { value: 100 }, focus: { value: 14 }, px: { value: new THREE.Vector2() }, amount: { value: 1 } },
       vertexShader: VERT,
       fragmentShader: `
@@ -29,7 +29,7 @@ class ScenePass extends Pass {
           vec3 sum=c0; float w=1.; float R=px.y>0.?7.5:0.;
           float rnd=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2831853;
           for(int i=0;i<TAPS;i++){
-            float r=sqrt((float(i)+.5)/float(TAPS)), a=float(i)*2.39996323+rnd;
+            float r=sqrt((float(i)+.5)/max(float(TAPS),1.)), a=float(i)*2.39996323+rnd;
             vec2 u=vUv+vec2(cos(a),sin(a))*r*R*px;
             float s=coc(dist(u)), k=smoothstep(r-.15,r+.15,min(s,max(c,step(dist(u),focus-5.5))));
             sum+=min(texture2D(tC,u).rgb,vec3(8.))*k; w+=k;
@@ -74,9 +74,11 @@ export function createPost(renderer, scene, camera, q) {
   const base = new ScenePass(scene, camera, q), bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.62, 1.05);
   const grade = new ShaderPass(Grade), smaa = new SMAAPass();
   [base, bloom, new OutputPass(), grade, smaa].forEach(p => composer.addPass(p));
+  if (q === 'low') { const f = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => f(w / 2, h / 2); }
   return {
     composer, bloom, grade: grade.uniforms, scenePass: base,
     setFocus(d) { base.mat.uniforms.focus.value = d; },
+    setLight(noBlur, noSmaa) { const n = noBlur ? 0 : q === 'low' ? 10 : 30; if (base.mat.defines.TAPS !== n) { base.mat.defines.TAPS = n; base.mat.needsUpdate = true; } smaa.enabled = !noSmaa; },
     setBlur(k) { base.mat.uniforms.amount.value = k; },
     setSize(w, h, pr) { composer.setPixelRatio(pr); composer.setSize(w, h); },
     // by morning the clouds are bright enough to glow and wash out the picture, so only real lights may bloom

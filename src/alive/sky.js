@@ -84,10 +84,10 @@ void main(){
 
 export function buildSky(scene, q) {
   const u = { uT: U.uT, uMorning: U.uMorning, uSun: U.uSun, uSunCol: U.uSunCol, uSkyCol: U.uSkyCol, uHaze: U.uHaze, uMap: U.uMap, uVol: U.uVol, uInvP: { value: new THREE.Matrix4() }, uCamW: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uCloud: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: new THREE.Vector2() } };
-  const share = q === 'low' ? 0.33 : 0.42, rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+  const share = q === 'low' ? 0.25 : 0.42, rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
   u.uCloud.value = rt.texture;
   const inner = new THREE.Scene(), eye = new THREE.Camera(), opt = { depthTest: false, depthWrite: false, toneMapped: false };
-  const cm = new THREE.Mesh(tri(), new THREE.ShaderMaterial({ ...opt, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: VERT, fragmentShader: CLOUDS(q === 'low' ? 34 : 60) })); cm.frustumCulled = false; inner.add(cm);
+  const cm = new THREE.Mesh(tri(), new THREE.ShaderMaterial({ ...opt, glslVersion: THREE.GLSL3, uniforms: u, vertexShader: VERT, fragmentShader: CLOUDS(q === 'low' ? 26 : 60) })); cm.frustumCulled = false; inner.add(cm);
   const mesh = new THREE.Mesh(tri(), new THREE.ShaderMaterial({ depthWrite: false, depthTest: true, uniforms: u, vertexShader: VERT.replace('out vec3', 'varying vec3'), fragmentShader: COMP.replace('in vec3', 'varying vec3') }));
   mesh.name = 'alive_sky'; mesh.frustumCulled = false; mesh.renderOrder = 1000; // after the solid things, so hidden sky costs nothing
   let dirty = true; const size = new THREE.Vector2();

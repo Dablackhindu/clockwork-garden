@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {place,heading} from './track.js';
+import {asset} from './quality.js';
 const LOOP={idle:1,walk:1,jog:1,run:1,sprint:1,fall:1};
 const PACE={walk:.95,jog:1.7,run:2.2,sprint:2.65};      // ground speed of each clip at normal playback, units/s
 const damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
@@ -15,7 +16,7 @@ function cleanRoot(clip,restZ){                         // the game owns positio
     else{v[i*3]-=dx*k;v[i*3+1]-=dy*k;}}
 }
 export async function loadHero(){
-  const g=await new GLTFLoader().loadAsync(new URL('../assets/hero/sorrel.glb',import.meta.url).href);
+  const g=await new GLTFLoader().loadAsync(asset('sorrel.glb','hero'));
   const object=new THREE.Group(),body=g.scene;object.add(body);object.name='sorrel';
   // the dawn sun sits behind the play line, so Sorrel carries a small soft light on the camera side
   const glow1=new THREE.PointLight(0xffdcb0,9,5.5,1.6);object.add(glow1);
